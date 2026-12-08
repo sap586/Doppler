@@ -1,6 +1,23 @@
 import * as THREE from 'three';
 import { createNavigation } from './navigation.js';
 
+const TRAFFIC = {
+    cars: {
+        intervalSeconds: 1,
+        lanes: 2,
+        speed: 12
+    },
+    pedestrians: {
+        intervalSeconds: 3,
+        maxGroupSize: 5,
+        speed: 2.1
+    }
+};
+
+let laneCount = TRAFFIC.cars.lanes;
+const clock = new THREE.Clock();
+let simulationTime = 0;
+
 //
 // Scene
 //
@@ -101,19 +118,40 @@ createFootpath(19);
 //
 // Lane markings
 //
-for(let z=-85;z<90;z+=10){
+const laneMarkings = [];
 
-    const mark = new THREE.Mesh(
-        new THREE.BoxGeometry(0.5,0.05,5),
-        new THREE.MeshStandardMaterial({
-            color:0xffffff
-        })
-    );
+function updateLaneMarkings(){
 
-    mark.position.set(0,0.05,z);
+    laneMarkings.forEach(mark=>{
+        scene.remove(mark);
+        mark.geometry.dispose();
+        mark.material.dispose();
+    });
+    laneMarkings.length = 0;
 
-    scene.add(mark);
+    const roadWidth = 30;
+
+    for(let lane=1;lane<laneCount;lane++){
+
+        const x = -roadWidth/2 + roadWidth/laneCount*lane;
+
+        for(let z=-85;z<90;z+=10){
+
+            const mark = new THREE.Mesh(
+                new THREE.BoxGeometry(0.15,0.05,5),
+                new THREE.MeshStandardMaterial({
+                    color:0xffffff
+                })
+            );
+
+            mark.position.set(x,0.05,z);
+            scene.add(mark);
+            laneMarkings.push(mark);
+        }
+    }
 }
+
+updateLaneMarkings();
 
 //
 // Buildings
@@ -198,6 +236,10 @@ for(let z=-90;z<=90;z+=12){
 // Cars
 //
 const cars=[];
+let nextCarLaneIndex = 0;
+let nextCarSpawnTime = 0;
+const CAR_LENGTH = 6;
+const CAR_FOLLOWING_GAP = 4;
 
 function createCar(color){
 
@@ -215,41 +257,55 @@ function createCar(color){
     return car;
 }
 
-for(let i=0;i<30;i++){
+function getLaneX(laneIndex){
 
-    const lane = Math.random()>0.5 ? -7 : 7;
+    const roadWidth = 30;
+    const laneWidth = roadWidth / laneCount;
 
+    return -roadWidth/2 + laneWidth*(laneIndex + 0.5);
+}
+
+function spawnCar(){
+
+    const laneIndex = nextCarLaneIndex % laneCount;
+    const direction = laneIndex % 2 === 0 ? 1 : -1;
     const car = createCar(
-        new THREE.Color().setHSL(
-            Math.random(),
-            0.8,
-            0.5
-        )
+        new THREE.Color().setHSL(Math.random(),0.8,0.5)
     );
 
+    nextCarLaneIndex++;
     car.position.set(
-        lane,
+        getLaneX(laneIndex),
         0,
-        Math.random()*180-90
+        direction > 0 ? -90 : 90
     );
-
-    car.userData.speed =
-        0.15 + Math.random()*0.25;
-
-    if(lane>0){
-        car.rotation.y=Math.PI;
-    }
-
+    car.rotation.y = direction < 0 ? Math.PI : 0;
+    car.userData.speed = TRAFFIC.cars.speed;
+    car.userData.direction = direction;
     scene.add(car);
     cars.push(car);
+}
+
+function updateLaneCount(newLaneCount){
+
+    laneCount = newLaneCount;
+    updateLaneMarkings();
+
+    cars.forEach(car=>scene.remove(car));
+    cars.length = 0;
+    nextCarLaneIndex = 0;
+    nextCarSpawnTime = simulationTime;
 }
 
 //
 // People
 //
 const people=[];
+let nextPedestrianSide = 0;
+let nextPedestrianSpawnTime = 0;
+const PEDESTRIAN_GAP = 2.2;
 
-function createPerson(){
+function createPerson(clothingColor){
 
     const person = new THREE.Group();
 
@@ -258,7 +314,7 @@ function createPerson(){
             0.8,2.5,0.8
         ),
         new THREE.MeshStandardMaterial({
-            color:0x3366ff
+            color:clothingColor
         })
     );
 
@@ -283,25 +339,57 @@ function createPerson(){
     return person;
 }
 
-for(let i=0;i<50;i++){
+function spawnPedestrianGroup(){
 
-    const p = createPerson();
-
-    p.position.set(
-        Math.random()>0.5 ? -19 : 19,
-        0,
-        Math.random()*180-90
+    const groupSize = 1 + Math.floor(
+        Math.random() * TRAFFIC.pedestrians.maxGroupSize
     );
+    const sideIndex = nextPedestrianSide % 2;
+    const group = new THREE.Group();
+    const rows = Math.ceil(groupSize / 2);
 
-    p.userData.speed =
-        0.02 + Math.random()*0.05;
+    nextPedestrianSide++;
 
-    p.userData.offset =
-        Math.random()*100;
+    for(let i=0;i<groupSize;i++){
 
-    scene.add(p);
+        const person = createPerson(
+            new THREE.Color().setHSL(Math.random(),0.55,0.5)
+        );
+        const column = i % 2;
+        const row = Math.floor(i / 2);
+        const columnsInRow = Math.min(2, groupSize - row * 2);
 
-    people.push(p);
+        person.position.set(
+            (column - (columnsInRow - 1) / 2) * 1.1,
+            0,
+            (row - (rows - 1) / 2) * 1.1
+        );
+
+        group.add(person);
+    }
+
+    group.position.set(
+        sideIndex === 0 ? -19 : 19,
+        0,
+        -90
+    );
+    group.userData.speed = TRAFFIC.pedestrians.speed;
+    scene.add(group);
+    people.push(group);
+
+    return groupSize;
+}
+
+function getMinimumCarInterval(){
+
+    return (CAR_LENGTH + CAR_FOLLOWING_GAP) / TRAFFIC.cars.speed;
+}
+
+function getMinimumPedestrianInterval(groupSize){
+
+    const groupLength = Math.ceil(groupSize / 2) * 1.1;
+
+    return (groupLength + PEDESTRIAN_GAP) / TRAFFIC.pedestrians.speed;
 }
 
 //
@@ -311,46 +399,66 @@ function animate(){
 
     requestAnimationFrame(animate);
 
+    const deltaTime = Math.min(clock.getDelta(),0.05);
+    simulationTime += deltaTime;
+
+    if(simulationTime >= nextCarSpawnTime){
+
+        spawnCar();
+
+        const randomInterval =
+            TRAFFIC.cars.intervalSeconds * (0.8 + Math.random()*0.4);
+
+        nextCarSpawnTime =
+            simulationTime + Math.max(randomInterval,getMinimumCarInterval());
+    }
+
+    if(simulationTime >= nextPedestrianSpawnTime){
+
+        const groupSize = spawnPedestrianGroup();
+        const randomInterval =
+            TRAFFIC.pedestrians.intervalSeconds * (0.8 + Math.random()*0.4);
+
+        nextPedestrianSpawnTime =
+            simulationTime + Math.max(
+                randomInterval,
+                getMinimumPedestrianInterval(groupSize)
+            );
+    }
+
     //
     // Cars
     //
-    cars.forEach(car=>{
+    for(let i=cars.length-1;i>=0;i--){
 
-        if(car.position.x < 0){
+        const car = cars[i];
+        car.position.z +=
+            car.userData.direction * car.userData.speed * deltaTime;
 
-            car.position.z +=
-                car.userData.speed;
+        const hasLeftRoad =
+            car.userData.direction > 0
+                ? car.position.z > 90
+                : car.position.z < -90;
 
-            if(car.position.z > 95)
-                car.position.z = -95;
+        if(hasLeftRoad){
+            scene.remove(car);
+            cars.splice(i,1);
         }
-        else{
-
-            car.position.z -=
-                car.userData.speed;
-
-            if(car.position.z < -95)
-                car.position.z = 95;
-        }
-    });
+    }
 
     //
     // People
     //
-    people.forEach(p=>{
+    for(let i=people.length-1;i>=0;i--){
 
-        p.position.z +=
-            p.userData.speed;
+        const group = people[i];
+        group.position.z += group.userData.speed * deltaTime;
 
-        p.position.y =
-            Math.sin(
-                Date.now()*0.01 +
-                p.userData.offset
-            ) * 0.1;
-
-        if(p.position.z > 95)
-            p.position.z = -95;
-    });
+        if(group.position.z > 90){
+            scene.remove(group);
+            people.splice(i,1);
+        }
+    }
 	
 	// navigation
 	controls.update();
@@ -361,6 +469,49 @@ function animate(){
     );
 }
 
+const groupSizeSlider = document.getElementById('group-size');
+const pedestrianIntervalSlider = document.getElementById('pedestrian-interval');
+const carIntervalSlider = document.getElementById('car-interval');
+const laneCountSlider = document.getElementById('lane-count');
+
+function updateControlLabels(){
+
+    document.getElementById('group-size-value').textContent =
+        `${TRAFFIC.pedestrians.maxGroupSize} max`;
+    document.getElementById('pedestrian-interval-value').textContent =
+        `${TRAFFIC.pedestrians.intervalSeconds.toFixed(1)} s / min ${
+            getMinimumPedestrianInterval(TRAFFIC.pedestrians.maxGroupSize).toFixed(1)
+        } s`;
+    document.getElementById('car-interval-value').textContent =
+        `${TRAFFIC.cars.intervalSeconds.toFixed(1)} s / min ${
+            getMinimumCarInterval().toFixed(1)
+        } s`;
+    document.getElementById('lane-count-value').textContent =
+        `${laneCount}`;
+}
+
+groupSizeSlider.addEventListener('input',()=>{
+    TRAFFIC.pedestrians.maxGroupSize = Number(groupSizeSlider.value);
+    updateControlLabels();
+});
+
+pedestrianIntervalSlider.addEventListener('input',()=>{
+    TRAFFIC.pedestrians.intervalSeconds =
+        Number(pedestrianIntervalSlider.value);
+    updateControlLabels();
+});
+
+carIntervalSlider.addEventListener('input',()=>{
+    TRAFFIC.cars.intervalSeconds = Number(carIntervalSlider.value);
+    updateControlLabels();
+});
+
+laneCountSlider.addEventListener('input',()=>{
+    updateLaneCount(Number(laneCountSlider.value));
+    updateControlLabels();
+});
+
+updateControlLabels();
 animate();
 
 //

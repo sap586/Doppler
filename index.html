@@ -14,13 +14,55 @@ body{
 
 #info{
     position:absolute;
-    top:10px;
+    bottom:10px;
     left:10px;
     background:rgba(0,0,0,0.6);
     color:white;
     padding:10px;
     border-radius:5px;
     z-index:10;
+}
+
+#controls{
+    position:absolute;
+    top:10px;
+    right:10px;
+    box-sizing:border-box;
+    width:270px;
+    max-width:calc(100vw - 20px);
+    padding:14px;
+    border-radius:6px;
+    background:rgba(0,0,0,0.75);
+    color:white;
+    z-index:10;
+}
+
+#controls h2{
+    margin:0 0 12px;
+    font-size:16px;
+}
+
+.control{
+    margin:12px 0;
+}
+
+.control label{
+    display:flex;
+    justify-content:space-between;
+    gap:10px;
+    font-size:13px;
+}
+
+.control input{
+    width:100%;
+    margin:8px 0 0;
+}
+
+#controls p{
+    margin:12px 0 0;
+    color:#ddd;
+    font-size:12px;
+    line-height:1.4;
 }
 </style>
 </head>
@@ -30,6 +72,39 @@ body{
     City Simulation<br>
     Cars + Pedestrians
 </div>
+
+<section id="controls" aria-label="Traffic controls">
+    <h2>Traffic controls</h2>
+    <div class="control">
+        <label for="group-size">
+            Max people per group
+            <output id="group-size-value">5 max</output>
+        </label>
+        <input id="group-size" type="range" min="1" max="10" step="1" value="5">
+    </div>
+    <div class="control">
+        <label for="pedestrian-interval">
+            Pedestrian arrival
+            <output id="pedestrian-interval-value">3.0 s</output>
+        </label>
+        <input id="pedestrian-interval" type="range" min="1" max="10" step="0.5" value="3">
+    </div>
+    <div class="control">
+        <label for="car-interval">
+            Car arrival
+            <output id="car-interval-value">1.0 s</output>
+        </label>
+        <input id="car-interval" type="range" min="0.5" max="6" step="0.5" value="1">
+    </div>
+    <div class="control">
+        <label for="lane-count">
+            Road lanes
+            <output id="lane-count-value">2</output>
+        </label>
+        <input id="lane-count" type="range" min="1" max="6" step="1" value="2">
+    </div>
+    <p>Group sizes and arrival gaps vary randomly. Minimum gaps are enforced to prevent overlap.</p>
+</section>
 
 <script type="importmap">
 {

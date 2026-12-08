@@ -13,6 +13,7 @@ export function createNavigation(camera, renderer) {
 
     // Zoom
     controls.enableZoom = true;
+    controls.zoomSpeed = 0.35;
 
     // Rotate
     controls.enableRotate = true;
